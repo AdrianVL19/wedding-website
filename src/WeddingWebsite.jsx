@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
+import RsvpForm from "./RsvpForm";
 
 /* ────────────────────────────────────────────────────────────────
    Majo & Adrián — 05.02.2028 · Finca San Pedro, Temixco Morelos
@@ -211,22 +212,13 @@ function DetailCard({ img, title, children, alt }) {
 }
 
 /* ── Itinerario ───────────────────────────────────────────────── */
-/**
- * Un itinerario por tipo de invitado — coincide con GuestTier del lado de
- * AWS. Nota: aquí "Civil" sí incluye la tornaboda del domingo; en la matriz
- * de tiers que armamos para el backend (Sábado/Civil/Finde/Estancia),
- * "Civil" no la incluía y era "Finde" quien la agregaba. Esta instrucción
- * es más reciente y la sigo tal cual la diste — pero como es la misma
- * fuente de verdad que alimenta el RSVP y los mensajes de WhatsApp, en
- * algún momento hay que decidir cuál de las dos versiones es la correcta
- * y alinear ambos lados.
- */
+// El tipo de invitación determina el itinerario.
 const ITINERARY_BY_TIER = {
   ESTANCIA: [
     {
       day: "Viernes",
       items: [
-        { time: "1:00 pm", label: "Instálate y ponte cómodo" },
+        { time: "2:00 pm", label: "Instálate y ponte cómodo" },
         { time: "5:00 pm", label: "Ceremonia Civil" },
         { time: "6:30 pm", label: "Cena" },
       ],
@@ -252,8 +244,8 @@ const ITINERARY_BY_TIER = {
     {
       day: "Lunes",
       items: [
-        { time: "10:00 pm", label: "Desayuno" },
-        { time: "2:00 pm", label: "CheckOut" },
+        { time: "10:00 am", label: "Desayuno" },
+        { time: "12:00 pm", label: "Check-out" },
       ],
     },
   ],
@@ -275,10 +267,6 @@ const ITINERARY_BY_TIER = {
         { time: "5:00 pm", label: "Recepción" },
         { time: "2:00 am", label: "Despedida" },
       ],
-    },
-    {
-      day: "Domingo",
-      items: [{ time: "3:00 pm", label: "Tornaboda" }],
     },
   ],
 
@@ -476,20 +464,8 @@ function FaqFlipCard({ q, a, link, index }) {
   );
 }
 
-/* ══════════════════════════════════════════════════════════════
-   COMPONENTE PRINCIPAL
-
-   `guestTier` reemplaza el booleano `stayingAtVenue` — ahora hay tres
-   variantes reales, no dos. Controla - ESTANCIA, SABADO, CIVIL:
-     · Los Detalles: SABADO y CIVIL ven 3 tarjetas (+ hoteles cercanos);
-       ESTANCIA ve solo 2 (Viaje, Clima) porque ya tiene dónde quedarse.
-     · Alojamiento (check-in/check-out del venue): solo ESTANCIA.
-     · Itinerario: cada tier tiene su propio arreglo de días — ver
-       ITINERARY_BY_TIER arriba.
-   Cuando exista /invite/{code} este valor viene del campo guestTier real
-   del invitado en DynamoDB.
-══════════════════════════════════════════════════════════════ */
-export default function WeddingWebsite({ guestTier = "ESTANCIA" }) {
+// La API de invitaciones indica qué detalles mostrar a cada familia.
+export default function WeddingWebsite({ guestTier = "ESTANCIA", invite, onSaveRsvp }) {
   const stayingAtVenue = guestTier === "ESTANCIA";
   const itinerary = ITINERARY_BY_TIER[guestTier] ?? ITINERARY_BY_TIER.ESTANCIA;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -615,22 +591,14 @@ export default function WeddingWebsite({ guestTier = "ESTANCIA" }) {
         <InvitationEnvelope />
 
         <div className="mt-12 flex flex-col items-center">
-          <a
-            href="https://forms.gle/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rsvp-btn"
-          >
-            RSVP*
-          </a>
+          {invite ? (
+            <RsvpForm invite={invite} onSaveRsvp={onSaveRsvp} />
+          ) : (
+            <button type="button" disabled className="rsvp-btn pointer-events-none opacity-60">
+              Usa el enlace de tu invitación
+            </button>
+          )}
         </div>
-
-        <p
-          className="mt-10 text-right italic text-blue/80"
-          style={{ fontFamily: "var(--font-body)", fontSize: "0.95rem" }}
-        >
-          *da click para confirmar tu asistencia
-        </p>
       </section>
 
       {/* ══ VENUE / LOS DETALLES ══════════════════════════════ */}
@@ -725,6 +693,7 @@ export default function WeddingWebsite({ guestTier = "ESTANCIA" }) {
                   juntos todo el fin de semana.
                 </p>
 
+                {/* Pendiente de confirmación del venue */}
                 <p className="body-text">
                   El costo por habitación por las 3 noches incluye alojamiento y desayuno diario
                   por <strong>$XXXX</strong>.
@@ -776,7 +745,9 @@ export default function WeddingWebsite({ guestTier = "ESTANCIA" }) {
               ? "max-w-md md:grid-cols-1"
               : itinerary.length === 2
                 ? "max-w-3xl md:grid-cols-2"
-                : "max-w-6xl md:grid-cols-4"
+                : itinerary.length === 3
+                  ? "max-w-5xl md:grid-cols-3"
+                  : "max-w-6xl md:grid-cols-4"
           }`}
         >
           {itinerary.map((col) => (
