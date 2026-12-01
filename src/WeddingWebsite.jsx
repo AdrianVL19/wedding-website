@@ -13,7 +13,7 @@ const A = {
   viaje: "/assets/viaje.png",
   alojamiento: "/assets/alojamiento.png",
   alojamientoVenue: "/assets/alojamiento_venue.jpg",
-  hotelFincaDelSol: "/assets/hotel_finca_del_sol.png",
+  hotelHosteriaLasQuintas: "/assets/hotel_hosteria_las_quintas.png",
   hotelHuayacan: "/assets/hotel_huayacan.png",
   hotelFiestaInn: "/assets/hotel_fiesta_inn.png",
   clima: "/assets/clima.png",
@@ -26,13 +26,13 @@ const A = {
 
 const NEARBY_HOTELS = [
   {
-    id: "finca-del-sol",
-    name: "Hotel Finca del Sol",
-    img: A.hotelFincaDelSol,
-    alt: "Ilustración a tinta azul de Hotel Finca del Sol",
-    listLabel: "Hotel Finca del Sol (a solo 10 minutos de la finca)",
+    id: "hosteria-las-quintas",
+    name: "Hostería Las Quintas Cuernavaca",
+    img: A.hotelHosteriaLasQuintas,
+    alt: "Ilustración a tinta azul de Hostería Las Quintas Cuernavaca",
+    listLabel: "Hostería Las Quintas Cuernavaca (a unos 20 minutos de la finca)",
     description:
-      "A solo 10 minutos de Finca San Pedro. Una opción tranquila y muy cercana para trasladarse con facilidad.",
+      "En Cuernavaca, a unos 20 minutos de la finca. Hotel tradicional de estilo colonial rodeado de jardines, con albercas climatizadas y spa.",
   },
   {
     id: "huayacan",

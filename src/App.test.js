@@ -196,7 +196,7 @@ test('SABADO and CIVIL show all 3 nearby hotels in Los Detalles', () => {
   for (const tier of ['SABADO', 'CIVIL']) {
     window.history.pushState(null, '', `/?preview=${tier}`);
     const { unmount } = render(<App />);
-    expect(screen.getByText(/Hotel Finca del Sol/i)).toBeInTheDocument();
+    expect(screen.getByText(/Hostería Las Quintas Cuernavaca/i)).toBeInTheDocument();
     expect(screen.getByText(/Hotel Huayacán/i)).toBeInTheDocument();
     expect(screen.getByText(/Fiesta Inn Cuernavaca/i)).toBeInTheDocument();
     unmount();
@@ -212,13 +212,13 @@ test('ESTANCIA opens nearby hotels dialog from aquí button and closes on Escape
 
   const dialog = screen.getByRole('dialog');
   expect(dialog).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: 'Hotel Finca del Sol' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Hostería Las Quintas Cuernavaca' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Hotel Huayacán' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Fiesta Inn Cuernavaca' })).toBeInTheDocument();
 
   const imgs = Array.from(dialog.querySelectorAll('img')).map((img) => img.getAttribute('src'));
   expect(imgs).toEqual([
-    '/assets/hotel_finca_del_sol.png',
+    '/assets/hotel_hosteria_las_quintas.png',
     '/assets/hotel_huayacan.png',
     '/assets/hotel_fiesta_inn.png',
   ]);
