@@ -253,10 +253,64 @@ test('ESTANCIA shows finca stay question, requires selection when attending, and
   expect(await screen.findByText('Gracias. Guardamos tu respuesta.')).toBeInTheDocument();
   expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toEqual({
     asistentes: [
-      { id: '1', asiste: true },
-      { id: '2', asiste: true },
+      { id: '1', asiste: true, eventos: ['civil', 'boda', 'tornaboda'] },
+      { id: '2', asiste: true, eventos: ['civil', 'boda', 'tornaboda'] },
     ],
     hospedaje_finca: true,
+    website: '',
+  });
+});
+
+test('ESTANCIA progressive disclosure adjusts per-person events cleanly', async () => {
+  const estanciaInvite = { ...invite, tier: 'ESTANCIA' };
+  global.fetch
+    .mockResolvedValueOnce({ ok: true, json: async () => estanciaInvite })
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ estatus: 'confirmado' }) });
+  openInvite();
+
+  await screen.findByRole('heading', { name: 'Familia de prueba' });
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar todos' }));
+  expect(screen.getByText(/Nos acompañan todo el fin de semana \(Civil, Boda y Tornaboda\)/i)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '¿Algún día se les complica? Ajustar' }));
+  fireEvent.click(screen.getByRole('button', { name: '¿Van a días distintos? Ajustar por persona' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Viernes · Civil para Persona Dos' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Sí, nos quedamos en la finca' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Enviar respuesta' }));
+
+  expect(await screen.findByText('Gracias. Guardamos tu respuesta.')).toBeInTheDocument();
+  expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toEqual({
+    asistentes: [
+      { id: '1', asiste: true, eventos: ['civil', 'boda', 'tornaboda'] },
+      { id: '2', asiste: true, eventos: ['boda', 'tornaboda'] },
+    ],
+    hospedaje_finca: true,
+    website: '',
+  });
+});
+
+test('CIVIL defaults to both days with 0 extra clicks and allows adjusting to Sabado only', async () => {
+  const civilInvite = { ...invite, tier: 'CIVIL' };
+  global.fetch
+    .mockResolvedValueOnce({ ok: true, json: async () => civilInvite })
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ estatus: 'confirmado' }) });
+  openInvite();
+
+  await screen.findByRole('heading', { name: 'Familia de prueba' });
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar todos' }));
+  expect(screen.getByText(/Nos acompañan ambos días \(Civil y Boda\)/i)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '¿Algún día se les complica? Ajustar' }));
+  fireEvent.click(screen.getByRole('button', { name: /Viernes · Civil/i }));
+  expect(screen.getByText('✓ Eventos confirmados: Boda')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Enviar respuesta' }));
+
+  expect(await screen.findByText('Gracias. Guardamos tu respuesta.')).toBeInTheDocument();
+  expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toEqual({
+    asistentes: [
+      { id: '1', asiste: true, eventos: ['boda'] },
+      { id: '2', asiste: true, eventos: ['boda'] },
+    ],
     website: '',
   });
 });
@@ -475,4 +529,90 @@ test('seating map displays all 18 tables, opens inspector, and promotes Wait Lis
     }),
   );
   expect(await screen.findByText(/8\/8 · Completa/i)).toBeInTheDocument();
+});
+
+test('admin panel renders Prueba badge, por_evento summary, and Clean button only on test invites', async () => {
+  const adminListing = {
+    summary: {
+      total_invitaciones: 1,
+      total_pases: 2,
+      confirmados: 2,
+      declinados: 0,
+      pendientes: 0,
+      enviadas: 1,
+      por_tier: {},
+      por_estatus: { confirmado: 1 },
+      por_evento: { civil: 1, boda: 2, tornaboda: 0 },
+    },
+    invites: [
+      {
+        code: 'TESTEST222',
+        familia: 'Prueba Estancia',
+        tier: 'ESTANCIA',
+        pases: 2,
+        mesa: '',
+        status_lista: '',
+        enviado: true,
+        es_prueba: true,
+        invitados: [
+          { id: 't1', nombre: 'Invitado Prueba 1' },
+          { id: 't2', nombre: 'Invitado Prueba 2' },
+        ],
+        rsvp: {
+          estatus: 'confirmado',
+          pases_confirmados: 2,
+          asistentes: [
+            { id: 't1', nombre: 'Invitado Prueba 1', asiste: true, eventos: ['civil', 'boda', 'tornaboda'] },
+            { id: 't2', nombre: 'Invitado Prueba 2', asiste: true, eventos: ['boda'] },
+          ],
+        },
+      },
+      {
+        code,
+        familia: 'Familia Real',
+        tier: 'CIVIL',
+        pases: 2,
+        mesa: 'Mesa 2',
+        status_lista: 'Must',
+        enviado: true,
+        es_prueba: false,
+        invitados: invite.invitados,
+        rsvp: null,
+      },
+    ],
+  };
+  const cleanedInvite = {
+    ...adminListing.invites[0],
+    enviado: false,
+    rsvp: null,
+  };
+
+  global.fetch
+    .mockResolvedValueOnce({ ok: true, json: async () => adminListing })
+    .mockResolvedValueOnce({ ok: true, json: async () => cleanedInvite })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ ...adminListing, invites: [cleanedInvite, adminListing.invites[1]] }) });
+
+  window.sessionStorage.setItem('boda_ma_admin_token', 'secret-test');
+  window.history.pushState(null, '', '/admin');
+  render(<App />);
+
+  expect(await screen.findByText('Prueba Estancia')).toBeInTheDocument();
+  expect(screen.getByText('Prueba')).toBeInTheDocument();
+  expect(screen.getByText('Civil: 1')).toBeInTheDocument();
+  expect(screen.getByText('Boda: 2')).toBeInTheDocument();
+  expect(screen.getByText('Tornaboda: 0')).toBeInTheDocument();
+
+  const cleanButtons = screen.getAllByRole('button', { name: 'Clean' });
+  expect(cleanButtons).toHaveLength(1);
+  fireEvent.click(cleanButtons[0]);
+
+  await waitFor(() =>
+    expect(global.fetch).toHaveBeenCalledWith(
+      `${apiUrl}/api/admin/invite/TESTEST222`,
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ reset: true }),
+      }),
+    ),
+  );
 });

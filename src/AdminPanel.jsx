@@ -24,6 +24,33 @@ const LIST_STATUS_BADGE = {
   'Wait List': 'bg-violet-100 text-violet-900',
 };
 
+const TEST_CODES = new Set(['TESTEST222', 'TESTCIV222', 'TESTSAB222']);
+
+const TIER_DEFAULT_EVENTS = {
+  ESTANCIA: ['civil', 'boda', 'tornaboda'],
+  CIVIL: ['civil', 'boda'],
+  SABADO: [],
+};
+
+const EVENT_SHORT_LABELS = {
+  civil: 'Civil',
+  boda: 'Boda',
+  tornaboda: 'Torna',
+};
+
+function isTestInvite(inv) {
+  return Boolean(inv?.es_prueba || TEST_CODES.has(inv?.code));
+}
+
+function getEffectiveGuestEvents(guestReply, tier) {
+  const tierDefault = TIER_DEFAULT_EVENTS[tier] ?? [];
+  if (tierDefault.length === 0) return [];
+  if (Array.isArray(guestReply?.eventos) && guestReply.eventos.length > 0) {
+    return tierDefault.filter((ev) => guestReply.eventos.includes(ev));
+  }
+  return [...tierDefault];
+}
+
 export function buildWhatsAppMessage(inv, origin) {
   const scope = inv.tier === 'ESTANCIA' ? 'del fin de semana' : 'del evento';
   const link = `${origin}/i/${inv.code}`;
@@ -56,6 +83,7 @@ export function buildWhatsAppMessage(inv, origin) {
 
 function buildEditorGuests(inv) {
   const byId = new Map((inv.rsvp?.asistentes ?? []).map((item) => [item.id, item]));
+  const tierDefault = TIER_DEFAULT_EVENTS[inv.tier] ?? [];
   const fallback =
     inv.rsvp?.estatus === 'confirmado'
       ? true
@@ -64,11 +92,19 @@ function buildEditorGuests(inv) {
         : false;
   return (inv.invitados ?? []).map((guest) => {
     const prev = byId.get(guest.id);
+    const asiste = typeof prev?.asiste === 'boolean' ? prev.asiste : fallback;
+    const eventos =
+      tierDefault.length === 0
+        ? []
+        : Array.isArray(prev?.eventos) && prev.eventos.length > 0
+          ? tierDefault.filter((ev) => prev.eventos.includes(ev))
+          : [...tierDefault];
     return {
       id: guest.id,
       nombre: guest.nombre,
-      asiste: typeof prev?.asiste === 'boolean' ? prev.asiste : fallback,
+      asiste,
       restricciones: prev?.restricciones ?? '',
+      eventos,
     };
   });
 }
@@ -99,6 +135,7 @@ export default function AdminPanel() {
   const [editGuests, setEditGuests] = useState([]);
   const [editHospedajeFinca, setEditHospedajeFinca] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+  const [cleaningCode, setCleaningCode] = useState('');
 
   useEffect(() => {
     const prevTitle = document.title;
@@ -150,26 +187,31 @@ export default function AdminPanel() {
     setError('');
   }
 
+  const realInvites = useMemo(
+    () => (data?.invites ?? []).filter((inv) => !isTestInvite(inv)),
+    [data],
+  );
+
   const mesas = useMemo(() => {
-    const set = new Set((data?.invites ?? []).map((inv) => inv.mesa).filter(Boolean));
+    const set = new Set(realInvites.map((inv) => inv.mesa).filter(Boolean));
     return Array.from(set).sort((a, b) =>
       a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }),
     );
-  }, [data]);
+  }, [realInvites]);
 
   const listStatusCounts = useMemo(() => {
     const counts = { Must: 0, Want: 0, 'Wait List': 0 };
-    for (const inv of data?.invites ?? []) {
+    for (const inv of realInvites) {
       const key = inv.status_lista || '';
       if (key in counts) counts[key] += 1;
     }
     return counts;
-  }, [data]);
+  }, [realInvites]);
 
   const sentCount = useMemo(() => {
     if (typeof data?.summary?.enviadas === 'number') return data.summary.enviadas;
-    return (data?.invites ?? []).filter((inv) => inv.enviado).length;
-  }, [data]);
+    return realInvites.filter((inv) => inv.enviado).length;
+  }, [data, realInvites]);
 
   const filteredInvites = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -233,6 +275,29 @@ export default function AdminPanel() {
     }
   }
 
+  async function handleCleanTestInvite(code) {
+    if (cleaningCode) return;
+    setCleaningCode(code);
+    setError('');
+    try {
+      const updated = await updateAdminInvite(token, code, { reset: true });
+      if (editingCode === code) setEditingCode('');
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              invites: prev.invites.map((item) => (item.code === updated.code ? updated : item)),
+            }
+          : prev,
+      );
+      loadInvites(token);
+    } catch {
+      setError('No se pudo limpiar la invitación de prueba.');
+    } finally {
+      setCleaningCode('');
+    }
+  }
+
   function buildWhatsAppHref(inv) {
     return `https://wa.me/?text=${encodeURIComponent(buildWhatsAppMessage(inv, window.location.origin))}`;
   }
@@ -244,6 +309,15 @@ export default function AdminPanel() {
     setError('');
     try {
       const currentInvite = (data?.invites ?? []).find((item) => item.code === editingCode);
+      const tierDefault = TIER_DEFAULT_EVENTS[currentInvite?.tier] ?? [];
+      if (tierDefault.length > 0) {
+        const emptyGuest = editGuests.find((g) => g.asiste && (!g.eventos || g.eventos.length === 0));
+        if (emptyGuest) {
+          setError(`Selecciona al menos un evento para ${emptyGuest.nombre}.`);
+          setSavingEdit(false);
+          return;
+        }
+      }
       const payload = {
         mesa: editMesa.trim(),
         status_lista: editStatusLista,
@@ -252,6 +326,9 @@ export default function AdminPanel() {
           const item = { id: g.id, asiste: g.asiste };
           const notes = g.restricciones.trim();
           if (notes) item.restricciones = notes;
+          if (tierDefault.length > 0 && g.asiste) {
+            item.eventos = g.eventos?.length ? g.eventos : [...tierDefault];
+          }
           return item;
         }),
       };
@@ -300,9 +377,30 @@ export default function AdminPanel() {
       'Otorgados',
       'Invitados',
       'HospedajeFinca',
+      'Civil',
+      'Boda',
+      'Tornaboda',
     ];
     const lines = [headers.join(',')];
-    for (const inv of filteredInvites) {
+    for (const inv of filteredInvites.filter((item) => !isTestInvite(item))) {
+      const defaultEvents = TIER_DEFAULT_EVENTS[inv.tier]?.length ? TIER_DEFAULT_EVENTS[inv.tier] : ['boda'];
+      const eventCounts = { civil: 0, boda: 0, tornaboda: 0 };
+      const asistentes = inv.rsvp?.asistentes;
+      if (Array.isArray(asistentes)) {
+        for (const guest of asistentes) {
+          if (guest.asiste === true) {
+            const evList =
+              Array.isArray(guest.eventos) && guest.eventos.length > 0 ? guest.eventos : defaultEvents;
+            for (const ev of evList) {
+              if (ev in eventCounts) eventCounts[ev] += 1;
+            }
+          }
+        }
+      } else if ((inv.rsvp?.pases_confirmados ?? 0) > 0) {
+        for (const ev of defaultEvents) {
+          if (ev in eventCounts) eventCounts[ev] += inv.rsvp.pases_confirmados;
+        }
+      }
       lines.push(
         [
           inv.code,
@@ -320,6 +418,9 @@ export default function AdminPanel() {
             : inv.rsvp?.hospedaje_finca === false
               ? 'No'
               : '',
+          eventCounts.civil,
+          eventCounts.boda,
+          eventCounts.tornaboda,
         ]
           .map(csvCell)
           .join(','),
@@ -440,6 +541,19 @@ export default function AdminPanel() {
                     {key}: {listStatusCounts[key]}
                   </button>
                 ))}
+                {summary.por_evento && (
+                  <div className="ml-1 flex flex-wrap items-center gap-1.5 border-l border-[#1e3a62]/20 pl-3 text-[#1e3a62]">
+                    <span className="rounded bg-slate-100 px-2.5 py-1">
+                      Civil: {summary.por_evento.civil ?? 0}
+                    </span>
+                    <span className="rounded bg-slate-100 px-2.5 py-1">
+                      Boda: {summary.por_evento.boda ?? 0}
+                    </span>
+                    <span className="rounded bg-slate-100 px-2.5 py-1">
+                      Tornaboda: {summary.por_evento.tornaboda ?? 0}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div role="tablist" aria-label="Vistas de administración" className="flex gap-2">
@@ -476,7 +590,7 @@ export default function AdminPanel() {
 
         {activeTab === 'mapa' ? (
           <SeatingMap
-            invites={data?.invites ?? []}
+            invites={realInvites}
             onQuickUpdate={handleQuickUpdate}
             onCopyLink={copyInviteLink}
             copiedCode={copiedCode}
@@ -558,13 +672,25 @@ export default function AdminPanel() {
                 const status = inv.rsvp?.estatus ?? 'pendiente';
                 const confirmed = inv.rsvp?.pases_confirmados ?? 0;
                 const byId = new Map((inv.rsvp?.asistentes ?? []).map((item) => [item.id, item]));
+                const testFlag = isTestInvite(inv);
+                const tierDefaultEvents = TIER_DEFAULT_EVENTS[inv.tier] ?? [];
 
                 return (
-                  <article key={inv.code} className="rounded-lg bg-white p-4 shadow-sm">
+                  <article
+                    key={inv.code}
+                    className={`rounded-lg bg-white p-4 shadow-sm ${
+                      testFlag ? 'border-2 border-dashed border-[#2a3e56]/40' : ''
+                    }`}
+                  >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-lg font-semibold text-[#2a3e56]">{inv.familia}</h2>
+                          {testFlag && (
+                            <span className="rounded bg-teal-100 px-2 py-0.5 text-xs font-medium text-teal-900">
+                              Prueba
+                            </span>
+                          )}
                           <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs">{inv.code}</span>
                           <span className="rounded bg-[#2a3e56]/10 px-2 py-0.5 text-xs font-medium">{inv.tier}</span>
                           {inv.status_lista && (
@@ -614,10 +740,28 @@ export default function AdminPanel() {
                               guest.status_lista && guest.status_lista !== inv.status_lista
                                 ? guest.status_lista
                                 : '';
+                            const effectiveEvents =
+                              reply?.asiste === true ? getEffectiveGuestEvents(reply, inv.tier) : [];
+                            const isPartialEvents =
+                              tierDefaultEvents.length > 0 &&
+                              effectiveEvents.length > 0 &&
+                              effectiveEvents.length < tierDefaultEvents.length;
+                            const eventTag =
+                              effectiveEvents.length > 0
+                                ? effectiveEvents.map((ev) => EVENT_SHORT_LABELS[ev] ?? ev).join(' · ')
+                                : '';
                             return (
-                              <li key={guest.id} className="rounded border border-slate-200 px-2 py-0.5">
+                              <li
+                                key={guest.id}
+                                className={`rounded border px-2 py-0.5 ${
+                                  isPartialEvents
+                                    ? 'border-amber-300 bg-amber-50'
+                                    : 'border-slate-200'
+                                }`}
+                              >
                                 {mark} {guest.nombre}
                                 {diffStatus ? ` · ${diffStatus}` : ''}
+                                {eventTag ? ` · ${eventTag}` : ''}
                                 {reply?.restricciones ? ` (${reply.restricciones})` : ''}
                               </li>
                             );
@@ -642,6 +786,16 @@ export default function AdminPanel() {
                         >
                           WhatsApp
                         </a>
+                        {testFlag && (
+                          <button
+                            type="button"
+                            onClick={() => handleCleanTestInvite(inv.code)}
+                            disabled={cleaningCode === inv.code}
+                            className="rounded border border-teal-700/40 bg-teal-50 px-3 py-1 text-teal-900 hover:bg-teal-100 disabled:opacity-50"
+                          >
+                            {cleaningCode === inv.code ? 'Limpiando…' : 'Clean'}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => (editingCode === inv.code ? setEditingCode('') : startEdit(inv))}
@@ -712,13 +866,49 @@ export default function AdminPanel() {
                                   onChange={(e) =>
                                     setEditGuests((prev) =>
                                       prev.map((item) =>
-                                        item.id === guest.id ? { ...item, asiste: e.target.checked } : item,
+                                        item.id === guest.id
+                                          ? {
+                                              ...item,
+                                              asiste: e.target.checked,
+                                              eventos:
+                                                e.target.checked && (!item.eventos || item.eventos.length === 0)
+                                                  ? [...tierDefaultEvents]
+                                                  : item.eventos,
+                                            }
+                                          : item,
                                       ),
                                     )
                                   }
                                 />
                                 Asiste
                               </label>
+                              {tierDefaultEvents.length > 0 && guest.asiste && (
+                                <div className="flex flex-wrap items-center gap-2 text-xs">
+                                  {tierDefaultEvents.map((ev) => (
+                                    <label key={ev} className="flex items-center gap-1">
+                                      <input
+                                        type="checkbox"
+                                        checked={guest.eventos?.includes(ev) ?? false}
+                                        onChange={(e) =>
+                                          setEditGuests((prev) =>
+                                            prev.map((item) => {
+                                              if (item.id !== guest.id) return item;
+                                              const nextSet = new Set(item.eventos ?? []);
+                                              if (e.target.checked) nextSet.add(ev);
+                                              else nextSet.delete(ev);
+                                              return {
+                                                ...item,
+                                                eventos: tierDefaultEvents.filter((id) => nextSet.has(id)),
+                                              };
+                                            }),
+                                          )
+                                        }
+                                      />
+                                      {EVENT_SHORT_LABELS[ev] ?? ev}
+                                    </label>
+                                  ))}
+                                </div>
+                              )}
                               <input
                                 type="text"
                                 placeholder="Restricciones"

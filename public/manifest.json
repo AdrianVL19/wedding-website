@@ -3,14 +3,24 @@
   "name": "Boda Majo & Adrián · 05.02.2028",
   "icons": [
     {
-      "src": "favicon.ico",
-      "sizes": "64x64 32x32 24x24 16x16",
-      "type": "image/x-icon"
+      "src": "favicon-ma-64.png",
+      "sizes": "64x64",
+      "type": "image/png"
+    },
+    {
+      "src": "favicon-ma-32.png",
+      "sizes": "32x32",
+      "type": "image/png"
     },
     {
       "src": "favicon-32x32.png",
       "sizes": "32x32",
       "type": "image/png"
+    },
+    {
+      "src": "favicon.ico",
+      "sizes": "64x64 48x48 32x32 16x16",
+      "type": "image/x-icon"
     },
     {
       "src": "apple-touch-icon.png",

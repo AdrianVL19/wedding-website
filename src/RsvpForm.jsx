@@ -6,11 +6,37 @@ const errorMessages = {
   429: 'Demasiados intentos, intenta más tarde',
 };
 
+const TIER_EVENTS = {
+  ESTANCIA: [
+    { id: 'civil', label: 'Viernes · Civil', shortLabel: 'Civil' },
+    { id: 'boda', label: 'Sábado · Boda', shortLabel: 'Boda' },
+    { id: 'tornaboda', label: 'Domingo · Tornaboda', shortLabel: 'Tornaboda' },
+  ],
+  CIVIL: [
+    { id: 'civil', label: 'Viernes · Civil', shortLabel: 'Civil' },
+    { id: 'boda', label: 'Sábado · Boda', shortLabel: 'Boda' },
+  ],
+  SABADO: [],
+};
+
+function getDefaultEventIds(tier) {
+  return (TIER_EVENTS[tier] ?? []).map((ev) => ev.id);
+}
+
+function formatEventNames(ids, tierEvents) {
+  const names = tierEvents
+    .filter((ev) => ids.includes(ev.id))
+    .map((ev) => ev.shortLabel);
+  if (names.length <= 1) return names[0] ?? '';
+  return `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`;
+}
+
 const inputClass =
   'mt-1 w-full rounded border border-[#1e3a62]/30 bg-white px-3 py-2 text-[#1e3a62]';
 
-function normalizeGuests(invitados, existingRsvp) {
+function normalizeGuests(invitados, existingRsvp, tier) {
   const byId = new Map((existingRsvp?.asistentes ?? []).map((item) => [item.id, item]));
+  const defaultEvents = getDefaultEventIds(tier);
   const fallbackState =
     existingRsvp?.estatus === 'confirmado'
       ? true
@@ -22,11 +48,22 @@ function normalizeGuests(invitados, existingRsvp) {
     const id = typeof guest === 'string' ? `g${index + 1}` : String(guest.id ?? `g${index + 1}`);
     const nombre = typeof guest === 'string' ? guest : guest.nombre;
     const prev = byId.get(id);
+    const asiste = typeof prev?.asiste === 'boolean' ? prev.asiste : fallbackState;
+    let eventos = [];
+    if (defaultEvents.length > 0) {
+      if (Array.isArray(prev?.eventos)) {
+        const filtered = defaultEvents.filter((evId) => prev.eventos.includes(evId));
+        eventos = filtered.length > 0 || asiste === false ? filtered : [...defaultEvents];
+      } else {
+        eventos = [...defaultEvents];
+      }
+    }
     return {
       id,
       nombre,
-      asiste: typeof prev?.asiste === 'boolean' ? prev.asiste : fallbackState,
+      asiste,
       restricciones: prev?.restricciones ?? (index === 0 ? existingRsvp?.restricciones ?? '' : ''),
+      eventos,
     };
   });
 }
@@ -34,22 +71,66 @@ function normalizeGuests(invitados, existingRsvp) {
 export default function RsvpForm({ invite, onSaveRsvp }) {
   const { familia, invitados, pases, rsvp, tier } = invite;
   const isEstancia = tier === 'ESTANCIA';
-  const [guests, setGuests] = useState(() => normalizeGuests(invitados, rsvp));
+  const tierEvents = useMemo(() => TIER_EVENTS[tier] ?? [], [tier]);
+  const defaultEventIds = useMemo(() => tierEvents.map((ev) => ev.id), [tierEvents]);
+
+  const [guests, setGuests] = useState(() => normalizeGuests(invitados, rsvp, tier));
   const [hospedajeFinca, setHospedajeFinca] = useState(
     typeof rsvp?.hospedaje_finca === 'boolean' ? rsvp.hospedaje_finca : null,
   );
+  const [showEventAdjust, setShowEventAdjust] = useState(() => {
+    if (tierEvents.length === 0) return false;
+    const initial = normalizeGuests(invitados, rsvp, tier).filter((g) => g.asiste === true);
+    return initial.some((g) => g.eventos.length < tierEvents.length);
+  });
+  const [adjustPerGuest, setAdjustPerGuest] = useState(() => {
+    if (tierEvents.length === 0) return false;
+    const initial = normalizeGuests(invitados, rsvp, tier).filter((g) => g.asiste === true);
+    return initial.length > 1 && new Set(initial.map((g) => g.eventos.join(','))).size > 1;
+  });
   const [submitting, setSubmitting] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
 
-  const confirmedCount = useMemo(
-    () => guests.filter((guest) => guest.asiste === true).length,
+  const confirmedGuests = useMemo(
+    () => guests.filter((guest) => guest.asiste === true),
     [guests],
   );
+  const confirmedCount = confirmedGuests.length;
   const allDeclined = guests.length > 0 && guests.every((guest) => guest.asiste === false);
 
+  const eventSummary = useMemo(() => {
+    if (tierEvents.length === 0 || confirmedGuests.length === 0) return '';
+    const singular = confirmedGuests.length === 1;
+    const keys = confirmedGuests.map((g) => g.eventos.join(','));
+    const sameSelection = new Set(keys).size === 1;
+    if (sameSelection && confirmedGuests[0].eventos.length === tierEvents.length) {
+      if (tier === 'ESTANCIA') {
+        return singular
+          ? '✓ Nos acompañas todo el fin de semana (Civil, Boda y Tornaboda)'
+          : '✓ Nos acompañan todo el fin de semana (Civil, Boda y Tornaboda)';
+      }
+      return singular
+        ? '✓ Nos acompañas ambos días (Civil y Boda)'
+        : '✓ Nos acompañan ambos días (Civil y Boda)';
+    }
+    if (sameSelection && confirmedGuests[0].eventos.length > 0) {
+      return `✓ Eventos confirmados: ${formatEventNames(confirmedGuests[0].eventos, tierEvents)}`;
+    }
+    return '✓ Asistencia por evento ajustada por persona';
+  }, [confirmedGuests, tier, tierEvents]);
+
   function setGuestAttendance(id, asiste) {
-    setGuests((prev) => prev.map((g) => (g.id === id ? { ...g, asiste } : g)));
+    setGuests((prev) =>
+      prev.map((g) => {
+        if (g.id !== id) return g;
+        const eventos =
+          asiste && defaultEventIds.length > 0 && g.eventos.length === 0
+            ? [...defaultEventIds]
+            : g.eventos;
+        return { ...g, asiste, eventos };
+      }),
+    );
   }
 
   function setGuestRestrictions(id, restricciones) {
@@ -57,7 +138,57 @@ export default function RsvpForm({ invite, onSaveRsvp }) {
   }
 
   function markAll(asiste) {
-    setGuests((prev) => prev.map((g) => ({ ...g, asiste })));
+    setGuests((prev) =>
+      prev.map((g) => ({
+        ...g,
+        asiste,
+        eventos:
+          asiste && defaultEventIds.length > 0 && g.eventos.length === 0
+            ? [...defaultEventIds]
+            : g.eventos,
+      })),
+    );
+  }
+
+  function toggleGroupEvent(eventId) {
+    setGuests((prev) => {
+      const active = prev.filter((g) => g.asiste === true);
+      const currentlyAll = active.length > 0 && active.every((g) => g.eventos.includes(eventId));
+      return prev.map((g) => {
+        if (g.asiste !== true) return g;
+        const nextSet = new Set(g.eventos);
+        if (currentlyAll) nextSet.delete(eventId);
+        else nextSet.add(eventId);
+        return { ...g, eventos: defaultEventIds.filter((id) => nextSet.has(id)) };
+      });
+    });
+  }
+
+  function toggleGuestEvent(guestId, eventId) {
+    setGuests((prev) =>
+      prev.map((g) => {
+        if (g.id !== guestId) return g;
+        const nextSet = new Set(g.eventos);
+        if (nextSet.has(eventId)) nextSet.delete(eventId);
+        else nextSet.add(eventId);
+        return { ...g, eventos: defaultEventIds.filter((id) => nextSet.has(id)) };
+      }),
+    );
+  }
+
+  function applySameDaysToAll() {
+    setGuests((prev) => {
+      const union = new Set();
+      for (const g of prev) {
+        if (g.asiste === true) {
+          for (const ev of g.eventos) union.add(ev);
+        }
+      }
+      const synced =
+        union.size > 0 ? defaultEventIds.filter((id) => union.has(id)) : [...defaultEventIds];
+      return prev.map((g) => (g.asiste === true ? { ...g, eventos: [...synced] } : g));
+    });
+    setAdjustPerGuest(false);
   }
 
   async function handleSubmit(event) {
@@ -67,6 +198,15 @@ export default function RsvpForm({ invite, onSaveRsvp }) {
     if (guests.some((g) => g.asiste === null)) {
       setError('Selecciona si asiste o no cada integrante de la invitación.');
       return;
+    }
+
+    if (tierEvents.length > 0) {
+      const emptyGuest = guests.find((g) => g.asiste === true && g.eventos.length === 0);
+      if (emptyGuest) {
+        setShowEventAdjust(true);
+        setError(`Selecciona al menos un evento para ${emptyGuest.nombre} o márcalo como No asiste.`);
+        return;
+      }
     }
 
     if (isEstancia && confirmedCount > 0 && hospedajeFinca === null) {
@@ -80,6 +220,9 @@ export default function RsvpForm({ invite, onSaveRsvp }) {
         const entry = { id: g.id, asiste: g.asiste };
         const cleanNotes = g.restricciones.trim();
         if (cleanNotes) entry.restricciones = cleanNotes;
+        if (tierEvents.length > 0 && g.asiste === true) {
+          entry.eventos = g.eventos;
+        }
         return entry;
       }),
       website: form.get('website') ?? '',
@@ -176,6 +319,102 @@ export default function RsvpForm({ invite, onSaveRsvp }) {
             </div>
           ))}
         </div>
+
+        {tierEvents.length > 0 && confirmedCount > 0 && (
+          <div className="rounded border border-[#1e3a62]/20 bg-white/80 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-[#1e3a62]">{eventSummary}</p>
+              <button
+                type="button"
+                onClick={() => setShowEventAdjust((prev) => !prev)}
+                className="text-xs text-[#1e3a62]/75 underline underline-offset-2 hover:text-[#1e3a62]"
+              >
+                {showEventAdjust
+                  ? 'Listo'
+                  : confirmedCount === 1
+                    ? '¿Algún día se te complica? Ajustar'
+                    : '¿Algún día se les complica? Ajustar'}
+              </button>
+            </div>
+
+            {showEventAdjust && (
+              <div className="mt-3 space-y-3 border-t border-[#1e3a62]/15 pt-3">
+                {confirmedCount === 1 || !adjustPerGuest ? (
+                  <>
+                    <div className="flex flex-wrap gap-2">
+                      {tierEvents.map((ev) => {
+                        const active = confirmedGuests.every((g) => g.eventos.includes(ev.id));
+                        return (
+                          <button
+                            key={ev.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => toggleGroupEvent(ev.id)}
+                            className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                              active
+                                ? 'border-[#2a3e56] bg-[#2a3e56] text-white'
+                                : 'border-[#1e3a62]/30 bg-white text-[#1e3a62] hover:bg-slate-50'
+                            }`}
+                          >
+                            {active ? '✓ ' : ''}{ev.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {confirmedCount > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setAdjustPerGuest(true)}
+                        className="text-xs text-[#1e3a62]/75 underline underline-offset-2 hover:text-[#1e3a62]"
+                      >
+                        ¿Van a días distintos? Ajustar por persona
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <div className="space-y-2.5">
+                    {confirmedGuests.map((guest) => (
+                      <div
+                        key={guest.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded bg-[#f6f6f5]/80 px-3 py-2"
+                      >
+                        <span className="text-xs font-semibold text-[#1e3a62]">{guest.nombre}</span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {tierEvents.map((ev) => {
+                            const active = guest.eventos.includes(ev.id);
+                            return (
+                              <button
+                                key={ev.id}
+                                type="button"
+                                aria-pressed={active}
+                                aria-label={`${ev.label} para ${guest.nombre}`}
+                                onClick={() => toggleGuestEvent(guest.id, ev.id)}
+                                className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                                  active
+                                    ? 'border-[#2a3e56] bg-[#2a3e56] text-white'
+                                    : 'border-[#1e3a62]/30 bg-white text-[#1e3a62] hover:bg-slate-50'
+                                }`}
+                              >
+                                {active ? '✓ ' : ''}{ev.shortLabel}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={applySameDaysToAll}
+                      className="text-xs text-[#1e3a62]/75 underline underline-offset-2 hover:text-[#1e3a62]"
+                    >
+                      Aplicar los mismos días a todos
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {isEstancia && (
           <fieldset
