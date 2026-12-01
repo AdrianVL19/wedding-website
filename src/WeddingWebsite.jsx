@@ -27,10 +27,10 @@ const A = {
 const NEARBY_HOTELS = [
   {
     id: "hosteria-las-quintas",
-    name: "Hostería Las Quintas Cuernavaca",
+    name: "Hostería Las Quintas",
     img: A.hotelHosteriaLasQuintas,
-    alt: "Ilustración a tinta azul de Hostería Las Quintas Cuernavaca",
-    listLabel: "Hostería Las Quintas Cuernavaca (a unos 20 minutos de la finca)",
+    alt: "Ilustración a tinta azul de Hostería Las Quintas",
+    listLabel: "Hostería Las Quintas (a unos 20 minutos de la finca)",
     description:
       "En Cuernavaca, a unos 20 minutos de la finca. Hotel tradicional de estilo colonial rodeado de jardines, con albercas climatizadas y spa.",
   },
