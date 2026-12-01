@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 
 const originalFetch = global.fetch;
@@ -311,4 +311,168 @@ test('admin panel displays En finca badge for ESTANCIA invites', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
 
   expect(await screen.findByText('En finca: Sí')).toBeInTheDocument();
+});
+
+test('admin panel renders personal WhatsApp links, status_lista filters, and auto-marks enviado', async () => {
+  const adminListing = {
+    summary: {
+      total_invitaciones: 2,
+      total_pases: 3,
+      confirmados: 0,
+      declinados: 0,
+      pendientes: 3,
+      enviadas: 0,
+      por_tier: {},
+      por_estatus: { pendiente: 2 },
+    },
+    invites: [
+      {
+        code,
+        familia: 'Persona Sola',
+        tier: 'SABADO',
+        pases: 1,
+        mesa: 'Mesa 2',
+        status_lista: 'Must',
+        enviado: false,
+        invitados: [{ id: '1', nombre: 'Persona Sola', status_lista: 'Must', mesa: 'Mesa 2' }],
+        rsvp: null,
+      },
+      {
+        code: 'KLMNOPQRST',
+        familia: 'Pareja Prueba',
+        tier: 'ESTANCIA',
+        pases: 2,
+        mesa: 'Mesa 6',
+        status_lista: 'Wait List',
+        enviado: true,
+        invitados: [
+          { id: '2', nombre: 'Invitado A', status_lista: 'Wait List', mesa: 'Mesa 6' },
+          { id: '3', nombre: 'Invitado B', status_lista: 'Wait List', mesa: 'Mesa 6' },
+        ],
+        rsvp: null,
+      },
+    ],
+  };
+  const markedSent = { ...adminListing.invites[0], enviado: true };
+
+  global.fetch
+    .mockResolvedValueOnce({ ok: true, json: async () => adminListing })
+    .mockResolvedValueOnce({ ok: true, json: async () => markedSent })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ ...adminListing, invites: [markedSent, adminListing.invites[1]] }) });
+
+  window.sessionStorage.setItem('boda_ma_admin_token', 'secret-test');
+  window.history.pushState(null, '', '/admin');
+  render(<App />);
+
+  expect(await screen.findByText('Persona Sola')).toBeInTheDocument();
+  const waLinks = screen.getAllByRole('link', { name: 'WhatsApp' });
+  const singularMsg = decodeURIComponent(waLinks[0].getAttribute('href').split('?text=')[1]);
+  const pluralMsg = decodeURIComponent(waLinks[1].getAttribute('href').split('?text=')[1]);
+  expect(singularMsg).toContain('confirmar tu asistencia (1 pase asignado)');
+  expect(singularMsg).toContain('Finca San Pedro, Temixco, Morelos');
+  expect(pluralMsg).toContain('confirmar su asistencia (2 pases asignados)');
+  expect(pluralMsg).toContain('detalles del fin de semana');
+
+  fireEvent.click(waLinks[0]);
+  await waitFor(() => expect(screen.getAllByRole('button', { name: 'Enviada' })).toHaveLength(2));
+  expect(global.fetch).toHaveBeenCalledWith(
+    `${apiUrl}/api/admin/invite/${code}`,
+    expect.objectContaining({
+      method: 'PUT',
+      body: JSON.stringify({ enviado: true }),
+    }),
+  );
+
+  fireEvent.change(screen.getByLabelText('Filtrar por prioridad'), { target: { value: 'Wait List' } });
+  expect(screen.queryByText('Persona Sola')).not.toBeInTheDocument();
+  expect(screen.getByText('Pareja Prueba')).toBeInTheDocument();
+});
+
+test('seating map displays all 18 tables, opens inspector, and promotes Wait List to Must', async () => {
+  const adminListing = {
+    summary: {
+      total_invitaciones: 2,
+      total_pases: 8,
+      confirmados: 6,
+      declinados: 0,
+      pendientes: 2,
+      enviadas: 1,
+      por_tier: {},
+      por_estatus: { confirmado: 1, pendiente: 1 },
+    },
+    invites: [
+      {
+        code,
+        familia: 'Grupo Confirmado',
+        tier: 'SABADO',
+        pases: 6,
+        mesa: 'Mesa 6',
+        status_lista: 'Must',
+        enviado: true,
+        invitados: Array.from({ length: 6 }, (_, i) => ({
+          id: String(i + 1),
+          nombre: `Confirmado ${i + 1}`,
+          status_lista: 'Must',
+          mesa: 'Mesa 6',
+        })),
+        rsvp: {
+          estatus: 'confirmado',
+          pases_confirmados: 6,
+          asistentes: Array.from({ length: 6 }, (_, i) => ({
+            id: String(i + 1),
+            nombre: `Confirmado ${i + 1}`,
+            asiste: true,
+          })),
+        },
+      },
+      {
+        code: 'WLMESA6222',
+        familia: 'Pareja Waitlist',
+        tier: 'SABADO',
+        pases: 2,
+        mesa: 'Mesa 6',
+        status_lista: 'Wait List',
+        enviado: false,
+        invitados: [
+          { id: '10', nombre: 'WL Uno', status_lista: 'Wait List', mesa: 'Mesa 6' },
+          { id: '11', nombre: 'WL Dos', status_lista: 'Wait List', mesa: 'Mesa 6' },
+        ],
+        rsvp: null,
+      },
+    ],
+  };
+  const promoted = {
+    ...adminListing.invites[1],
+    status_lista: 'Must',
+    invitados: adminListing.invites[1].invitados.map((g) => ({ ...g, status_lista: 'Must' })),
+  };
+
+  global.fetch
+    .mockResolvedValueOnce({ ok: true, json: async () => adminListing })
+    .mockResolvedValueOnce({ ok: true, json: async () => promoted })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ ...adminListing, invites: [adminListing.invites[0], promoted] }) });
+
+  window.sessionStorage.setItem('boda_ma_admin_token', 'secret-test');
+  window.history.pushState(null, '', '/admin');
+  render(<App />);
+
+  await screen.findByText('Grupo Confirmado');
+  fireEvent.click(screen.getByRole('tab', { name: 'Mapa de mesas' }));
+
+  const mesa6Btn = screen.getByRole('button', { name: /Mesa 6: 6 de 8, 2 libres/i });
+  expect(screen.getByRole('button', { name: /Mesa 18:/i })).toBeInTheDocument();
+  fireEvent.click(mesa6Btn);
+
+  expect(screen.getByText('Wait List de Mesa 6')).toBeInTheDocument();
+  expect(screen.getByText('Pareja Waitlist')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Promover a Must' }));
+
+  expect(global.fetch).toHaveBeenCalledWith(
+    `${apiUrl}/api/admin/invite/WLMESA6222`,
+    expect.objectContaining({
+      method: 'PUT',
+      body: JSON.stringify({ status_lista: 'Must', mesa: 'Mesa 6' }),
+    }),
+  );
+  expect(await screen.findByText(/8\/8 · Completa/i)).toBeInTheDocument();
 });
