@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import RsvpForm from "./RsvpForm";
 
 /* ────────────────────────────────────────────────────────────────
@@ -13,6 +13,9 @@ const A = {
   viaje: "/assets/viaje.png",
   alojamiento: "/assets/alojamiento.png",
   alojamientoVenue: "/assets/alojamiento_venue.jpg",
+  hotelFincaDelSol: "/assets/hotel_finca_del_sol.png",
+  hotelHuayacan: "/assets/hotel_huayacan.png",
+  hotelFiestaInn: "/assets/hotel_fiesta_inn.png",
   clima: "/assets/clima.png",
   ellas: "/assets/ellas.png",
   ellos: "/assets/ellos.png",
@@ -20,6 +23,36 @@ const A = {
   giftArrow: "/assets/gift_arrow.png",
   sinEnvolturasLogo: "/assets/sin_envolturas_logo.png",
 };
+
+const NEARBY_HOTELS = [
+  {
+    id: "finca-del-sol",
+    name: "Hotel Finca del Sol",
+    img: A.hotelFincaDelSol,
+    alt: "Ilustración a tinta azul de Hotel Finca del Sol",
+    listLabel: "Hotel Finca del Sol (a solo 10 minutos de la finca)",
+    description:
+      "A solo 10 minutos de Finca San Pedro. Una opción tranquila y muy cercana para trasladarse con facilidad.",
+  },
+  {
+    id: "huayacan",
+    name: "Hotel Huayacán",
+    img: A.hotelHuayacan,
+    alt: "Ilustración a tinta azul de Hotel Huayacán",
+    listLabel: "Hotel Huayacán (en Jiutepec, a unos 25 minutos de la finca)",
+    description:
+      "En Jiutepec, a unos 25 minutos de la finca. Hotel boutique de piedra con jardines amplios y alberca para descansar el fin de semana.",
+  },
+  {
+    id: "fiesta-inn",
+    name: "Fiesta Inn Cuernavaca",
+    img: A.hotelFiestaInn,
+    alt: "Ilustración a tinta azul de Fiesta Inn Cuernavaca",
+    listLabel: "Fiesta Inn Cuernavaca (a unos 15 minutos de la finca)",
+    description:
+      "Sobre la carretera México-Acapulco, a unos 15 minutos de la finca. Cuenta con alberca, restaurante y salida directa hacia Temixco.",
+  },
+];
 
 const WEDDING_DATE = new Date("2028-02-05T15:00:00-06:00");
 const GIFT_REGISTRY_URL =
@@ -30,7 +63,7 @@ const NAV = [
   { id: "venue", label: "Venue" },
   { id: "hospedaje", label: "Hospedaje" },
   { id: "regalos", label: "Mesa de regalos" },
-  { id: "rsvp", label: "RSVP" },
+  { id: "rsvp-form", label: "RSVP" },
   { id: "vestimenta", label: "Vestimenta" },
   { id: "faq", label: "FAQ" },
 ];
@@ -38,7 +71,9 @@ const NAV = [
 /* ── Utilidades de scroll ─────────────────────────────────────── */
 const scrollToId = (id) => {
   const el = document.getElementById(id);
-  if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (el && typeof el.scrollIntoView === "function") {
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 };
 
 /* ── Enlace "Inicio" que aparece en cada sección ──────────────── */
@@ -358,8 +393,6 @@ const FAQS_NUEVAS = [
     a: "Puedes asistir con el calzado de tu preferencia. Si deseas llevar tacones, siéntete libre de elegir los que más te gusten, ya que el lugar no cuenta con pasto ni piso irregular. Lo importante es tu comodidad para disfrutar y bailar todo el fin de semana.",
   },
   {
-    // Sugerida por mí, no confirmada — es de las preguntas más comunes en
-    // bodas (ceremonia "unplugged"). Ajusta o quítala si no aplica.
     q: "¿Podemos tomar fotos durante la ceremonia?",
     a: (
     <>
@@ -378,6 +411,11 @@ const FAQS_NUEVAS = [
     link: { href: "https://wa.link/rsw4re", label: "Escríbenos por WhatsApp" },
   },
 ];
+
+const FAQ_ESTANCIA_PAGO = {
+  q: "¿Cómo se realiza el pago de la estancia en la finca?",
+  a: "En breve nuestra coordinadora Jenn se pondrá en contacto con ustedes para compartirles los detalles del pago.",
+};
 
 const FAQS = [...FAQS_NUEVAS];
 
@@ -464,11 +502,102 @@ function FaqFlipCard({ q, a, link, index }) {
   );
 }
 
+/* ── Modal de hoteles cercanos (solo Estancia) ────────────────── */
+function NearbyHotelsModal({ open, onClose }) {
+  const closeBtnRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeBtnRef.current?.focus();
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="hotels-modal__backdrop fixed inset-0 z-50 flex items-center justify-center p-4 md:p-8"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="nearby-hotels-title"
+        onClick={(e) => e.stopPropagation()}
+        className="relative max-h-[90vh] w-full max-w-6xl overflow-y-auto rounded-sm bg-paper shadow-2xl"
+      >
+        <div className="relative w-full bg-ink px-6 py-4 md:px-12 md:py-5">
+          <h2
+            id="nearby-hotels-title"
+            className="pr-12 text-paper leading-[0.95]"
+            style={{
+              fontFamily: "var(--font-display)",
+              fontSize: "clamp(2rem, 5vw, 3.6rem)",
+              fontWeight: 400,
+            }}
+          >
+            Recomendaciones de Alojamiento
+          </h2>
+          <button
+            ref={closeBtnRef}
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar recomendaciones de alojamiento"
+            className="absolute right-4 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center text-paper transition-opacity hover:opacity-70 md:right-8"
+          >
+            <svg viewBox="0 0 24 24" fill="none" className="h-6 w-6" aria-hidden="true">
+              <path
+                d="M6 6l12 12M18 6L6 18"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+        </div>
+
+        <div className="bg-paper px-6 py-10 md:px-12 md:py-12">
+          <p className="body-text mx-auto mb-10 max-w-3xl text-center">
+            Alrededor de la finca hay varias opciones cercanas para hospedarse durante el fin de
+            semana:
+          </p>
+
+          <div className="mx-auto grid max-w-6xl gap-10 md:grid-cols-3 md:gap-10">
+            {NEARBY_HOTELS.map((hotel) => (
+              <DetailCard key={hotel.id} img={hotel.img} title={hotel.name} alt={hotel.alt}>
+                <p>{hotel.description}</p>
+              </DetailCard>
+            ))}
+          </div>
+
+          <p className="body-note mt-10 text-center">
+            Nota: les sugerimos reservar con anticipación para asegurar su disponibilidad.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // La API de invitaciones indica qué detalles mostrar a cada familia.
 export default function WeddingWebsite({ guestTier = "ESTANCIA", invite, onSaveRsvp }) {
   const stayingAtVenue = guestTier === "ESTANCIA";
   const itinerary = ITINERARY_BY_TIER[guestTier] ?? ITINERARY_BY_TIER.ESTANCIA;
+  const faqs = stayingAtVenue
+    ? [...FAQS.slice(0, -1), FAQ_ESTANCIA_PAGO, FAQS[FAQS.length - 1]]
+    : FAQS;
   const [menuOpen, setMenuOpen] = useState(false);
+  const [hotelsModalOpen, setHotelsModalOpen] = useState(false);
 
   const go = (id) => {
     setMenuOpen(false);
@@ -591,13 +720,13 @@ export default function WeddingWebsite({ guestTier = "ESTANCIA", invite, onSaveR
         <InvitationEnvelope />
 
         <div className="mt-12 flex flex-col items-center">
-          {invite ? (
-            <RsvpForm invite={invite} onSaveRsvp={onSaveRsvp} />
-          ) : (
-            <button type="button" disabled className="rsvp-btn pointer-events-none opacity-60">
-              Usa el enlace de tu invitación
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => scrollToId("rsvp-form")}
+            className="rsvp-btn"
+          >
+            Confirmar asistencia
+          </button>
         </div>
       </section>
 
@@ -662,8 +791,10 @@ export default function WeddingWebsite({ guestTier = "ESTANCIA", invite, onSaveR
             <DetailCard img={A.alojamiento} title="Alojamiento" alt="Pareja acomodando su equipaje">
               Alrededor de la finca hay diversas opciones de alojamiento para que puedan descansar y
               disfrutar al máximo el fin de semana. Les recomendamos especialmente:
-              <ul className="mt-2 list-disc pl-5">
-                <li>Hotel Finca del Sol (a solo 10 minutos de la finca)</li>
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                {NEARBY_HOTELS.map((hotel) => (
+                  <li key={hotel.id}>{hotel.listLabel}</li>
+                ))}
               </ul>
               <p className="mt-4 text-left italic opacity-80">
                 Nota: les sugerimos reservar con anticipación para asegurar su disponibilidad.
@@ -727,12 +858,21 @@ export default function WeddingWebsite({ guestTier = "ESTANCIA", invite, onSaveR
               Sabemos que cada quien tiene preferencias o necesidades distintas. Si prefieren
               hospedarse en otro sitio, ¡no hay ningún problema! Pueden consultar nuestras
               recomendaciones cercanas{" "}
-              <a href="#hospedaje" className="underline underline-offset-4 hover:opacity-70">
+              <button
+                type="button"
+                onClick={() => setHotelsModalOpen(true)}
+                className="underline underline-offset-4 transition-opacity hover:opacity-70"
+              >
                 aquí
-              </a>
+              </button>
               .
             </p>
           </section>
+
+          <NearbyHotelsModal
+            open={hotelsModalOpen}
+            onClose={() => setHotelsModalOpen(false)}
+          />
         </>
       )}
 
@@ -861,11 +1001,25 @@ export default function WeddingWebsite({ guestTier = "ESTANCIA", invite, onSaveR
       <section className="bg-paper px-6 py-14 md:px-14 md:py-16">
         <div className="mx-auto max-w-6xl">
           <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3">
-            {FAQS.map((f, i) => (
+            {faqs.map((f, i) => (
               <FaqFlipCard key={f.q} q={f.q} a={f.a} link={f.link} index={i} />
             ))}
           </div>
 
+        </div>
+      </section>
+
+      {/* ══ FORMULARIO RSVP ═══════════════════════════════════ */}
+      <SectionBanner id="rsvp-form" title="RSVP" />
+      <section className="bg-white px-6 py-16 md:px-14 md:py-20">
+        <div className="mx-auto flex max-w-4xl flex-col items-center">
+          {invite ? (
+            <RsvpForm invite={invite} onSaveRsvp={onSaveRsvp} />
+          ) : (
+            <button type="button" disabled className="rsvp-btn pointer-events-none opacity-60">
+              Usa el enlace de tu invitación
+            </button>
+          )}
         </div>
       </section>
 
@@ -1101,6 +1255,12 @@ function StyleSheet() {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ── Modal hoteles cercanos ──────────────────────────── */
+.hotels-modal__backdrop {
+  background-color: rgba(42, 62, 86, 0.62);
+  backdrop-filter: blur(2px);
 }
 
 /* ── Ajustes móviles ─────────────────────────────────── */

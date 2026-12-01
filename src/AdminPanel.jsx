@@ -55,8 +55,7 @@ export default function AdminPanel() {
   const [editingCode, setEditingCode] = useState('');
   const [editMesa, setEditMesa] = useState('');
   const [editGuests, setEditGuests] = useState([]);
-  const [editCancion, setEditCancion] = useState('');
-  const [editMensaje, setEditMensaje] = useState('');
+  const [editHospedajeFinca, setEditHospedajeFinca] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
   const loadInvites = useCallback(async (activeToken) => {
@@ -128,8 +127,13 @@ export default function AdminPanel() {
     setEditingCode(inv.code);
     setEditMesa(inv.mesa ?? '');
     setEditGuests(buildEditorGuests(inv));
-    setEditCancion(inv.rsvp?.cancion ?? '');
-    setEditMensaje(inv.rsvp?.mensaje ?? '');
+    setEditHospedajeFinca(
+      inv.rsvp?.hospedaje_finca === true
+        ? 'si'
+        : inv.rsvp?.hospedaje_finca === false
+          ? 'no'
+          : '',
+    );
   }
 
   async function handleSaveEdit(event) {
@@ -138,6 +142,7 @@ export default function AdminPanel() {
     setSavingEdit(true);
     setError('');
     try {
+      const currentInvite = (data?.invites ?? []).find((item) => item.code === editingCode);
       const payload = {
         mesa: editMesa.trim(),
         asistentes: editGuests.map((g) => {
@@ -147,8 +152,9 @@ export default function AdminPanel() {
           return item;
         }),
       };
-      if (editCancion.trim()) payload.cancion = editCancion.trim();
-      if (editMensaje.trim()) payload.mensaje = editMensaje.trim();
+      if (currentInvite?.tier === 'ESTANCIA' && editHospedajeFinca !== '') {
+        payload.hospedaje_finca = editHospedajeFinca === 'si';
+      }
       const updated = await updateAdminInvite(token, editingCode, payload);
       setData((prev) =>
         prev
@@ -179,7 +185,7 @@ export default function AdminPanel() {
   }
 
   function exportCsv() {
-    const headers = ['Codigo', 'Familia', 'Tier', 'Mesa', 'Estatus', 'Confirmados', 'Otorgados', 'Invitados', 'Cancion'];
+    const headers = ['Codigo', 'Familia', 'Tier', 'Mesa', 'Estatus', 'Confirmados', 'Otorgados', 'Invitados', 'HospedajeFinca'];
     const lines = [headers.join(',')];
     for (const inv of filteredInvites) {
       lines.push(
@@ -192,7 +198,11 @@ export default function AdminPanel() {
           inv.rsvp?.pases_confirmados ?? 0,
           inv.pases,
           inv.invitados.map((g) => g.nombre).join(' | '),
-          inv.rsvp?.cancion ?? '',
+          inv.rsvp?.hospedaje_finca === true
+            ? 'Sí'
+            : inv.rsvp?.hospedaje_finca === false
+              ? 'No'
+              : '',
         ]
           .map(csvCell)
           .join(','),
@@ -364,6 +374,17 @@ export default function AdminPanel() {
                       <span className={`rounded px-2 py-0.5 text-xs font-medium ${STATUS_BADGE[status]}`}>
                         {STATUS_LABELS[status] ?? status} ({confirmed}/{inv.pases})
                       </span>
+                      {inv.tier === 'ESTANCIA' && typeof inv.rsvp?.hospedaje_finca === 'boolean' && (
+                        <span
+                          className={`rounded px-2 py-0.5 text-xs font-medium ${
+                            inv.rsvp.hospedaje_finca
+                              ? 'bg-sky-100 text-sky-900'
+                              : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {inv.rsvp.hospedaje_finca ? 'En finca: Sí' : 'En finca: No'}
+                        </span>
+                      )}
                     </div>
                     <ul className="mt-2 flex flex-wrap gap-2 text-sm">
                       {inv.invitados.map((guest) => {
@@ -408,7 +429,7 @@ export default function AdminPanel() {
 
                 {editingCode === inv.code && (
                   <form onSubmit={handleSaveEdit} className="mt-4 space-y-3 border-t pt-4 text-sm">
-                    <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="grid gap-3 sm:grid-cols-2">
                       <label className="block">
                         Mesa
                         <input
@@ -418,24 +439,20 @@ export default function AdminPanel() {
                           className="mt-1 w-full rounded border border-[#1e3a62]/30 px-2 py-1"
                         />
                       </label>
-                      <label className="block">
-                        Canción
-                        <input
-                          type="text"
-                          value={editCancion}
-                          onChange={(e) => setEditCancion(e.target.value)}
-                          className="mt-1 w-full rounded border border-[#1e3a62]/30 px-2 py-1"
-                        />
-                      </label>
-                      <label className="block">
-                        Mensaje
-                        <input
-                          type="text"
-                          value={editMensaje}
-                          onChange={(e) => setEditMensaje(e.target.value)}
-                          className="mt-1 w-full rounded border border-[#1e3a62]/30 px-2 py-1"
-                        />
-                      </label>
+                      {inv.tier === 'ESTANCIA' && (
+                        <label className="block">
+                          ¿Se queda en la finca?
+                          <select
+                            value={editHospedajeFinca}
+                            onChange={(e) => setEditHospedajeFinca(e.target.value)}
+                            className="mt-1 w-full rounded border border-[#1e3a62]/30 px-2 py-1"
+                          >
+                            <option value="">Sin definir</option>
+                            <option value="si">Sí</option>
+                            <option value="no">No</option>
+                          </select>
+                        </label>
+                      )}
                     </div>
 
                     <div className="space-y-2">

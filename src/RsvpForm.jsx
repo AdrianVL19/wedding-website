@@ -32,10 +32,12 @@ function normalizeGuests(invitados, existingRsvp) {
 }
 
 export default function RsvpForm({ invite, onSaveRsvp }) {
-  const { familia, invitados, pases, rsvp } = invite;
+  const { familia, invitados, pases, rsvp, tier } = invite;
+  const isEstancia = tier === 'ESTANCIA';
   const [guests, setGuests] = useState(() => normalizeGuests(invitados, rsvp));
-  const [cancion, setCancion] = useState(rsvp?.cancion ?? '');
-  const [mensaje, setMensaje] = useState(rsvp?.mensaje ?? '');
+  const [hospedajeFinca, setHospedajeFinca] = useState(
+    typeof rsvp?.hospedaje_finca === 'boolean' ? rsvp.hospedaje_finca : null,
+  );
   const [submitting, setSubmitting] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
@@ -44,6 +46,7 @@ export default function RsvpForm({ invite, onSaveRsvp }) {
     () => guests.filter((guest) => guest.asiste === true).length,
     [guests],
   );
+  const allDeclined = guests.length > 0 && guests.every((guest) => guest.asiste === false);
 
   function setGuestAttendance(id, asiste) {
     setGuests((prev) => prev.map((g) => (g.id === id ? { ...g, asiste } : g)));
@@ -66,6 +69,11 @@ export default function RsvpForm({ invite, onSaveRsvp }) {
       return;
     }
 
+    if (isEstancia && confirmedCount > 0 && hospedajeFinca === null) {
+      setError('Indica si se quedarán en la finca con nosotros.');
+      return;
+    }
+
     const form = new FormData(event.currentTarget);
     const payload = {
       asistentes: guests.map((g) => {
@@ -76,10 +84,9 @@ export default function RsvpForm({ invite, onSaveRsvp }) {
       }),
       website: form.get('website') ?? '',
     };
-    const cleanSong = cancion.trim();
-    const cleanMessage = mensaje.trim();
-    if (cleanSong) payload.cancion = cleanSong;
-    if (cleanMessage) payload.mensaje = cleanMessage;
+    if (isEstancia) {
+      payload.hospedaje_finca = confirmedCount > 0 ? hospedajeFinca : false;
+    }
 
     setSubmitting(true);
     setSaved(false);
@@ -170,29 +177,38 @@ export default function RsvpForm({ invite, onSaveRsvp }) {
           ))}
         </div>
 
-        <label className="block">
-          Canción que no puede faltar
-          <input
-            type="text"
-            name="cancion"
-            maxLength={120}
-            value={cancion}
-            onChange={(e) => setCancion(e.target.value)}
-            className={inputClass}
-          />
-        </label>
-
-        <label className="block">
-          Mensaje para los novios
-          <textarea
-            name="mensaje"
-            rows="2"
-            maxLength={500}
-            value={mensaje}
-            onChange={(e) => setMensaje(e.target.value)}
-            className={inputClass}
-          />
-        </label>
+        {isEstancia && (
+          <fieldset
+            disabled={submitting || !onSaveRsvp || allDeclined}
+            className="rounded border border-[#1e3a62]/20 bg-white/80 p-4 disabled:opacity-55"
+          >
+            <legend className="font-semibold text-[#1e3a62]">
+              ¿Se quedarán en la finca con nosotros?
+            </legend>
+            <div className="mt-3 flex flex-col gap-2 text-sm sm:flex-row sm:gap-6">
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="hospedaje-finca"
+                  checked={hospedajeFinca === true}
+                  onChange={() => setHospedajeFinca(true)}
+                  required={confirmedCount > 0}
+                />
+                Sí, nos quedamos en la finca
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="hospedaje-finca"
+                  checked={hospedajeFinca === false}
+                  onChange={() => setHospedajeFinca(false)}
+                  required={confirmedCount > 0}
+                />
+                No, nos hospedaremos por nuestra cuenta
+              </label>
+            </div>
+          </fieldset>
+        )}
 
         <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
           <input type="text" name="website" tabIndex={-1} autoComplete="off" />
